@@ -42,7 +42,7 @@ void setup() {
 }
 
 void loop() {
-  printf('Now Start BLE Reading..')
+  printf("Now Start BLE Reading..")
   static uint32_t last = 0;
   if (millis() - last < 20) return;      // update ~50 Hz
   last = millis();
