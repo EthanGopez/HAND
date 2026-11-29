@@ -55,6 +55,7 @@ void loop() {
   u8  acc[NUM_SERVOS];
 
   for (int i = 0; i < NUM_SERVOS; i++) {
+    printf("Servo Num = %d\n", i)
     long p = map((long)smoothed, IN_MIN, IN_MAX, posAtMin[i], posAtMax[i]);
     pos[i] = constrain(p, min(posAtMin[i], posAtMax[i]), max(posAtMin[i], posAtMax[i]));
     spd[i] = 2000;
