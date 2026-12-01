@@ -1,10 +1,15 @@
 #include <SCServo.h>
+
+#define S_RXD 44
+#define S_TXD 43
+
 SMS_STS st;
-int TEST_ID = 3;  // Servo ID to be tested
+
+int TEST_ID = 1;  // Servo ID to be tested
 void setup()
 {
   Serial.begin(115200);
-  Serial1.begin(1000000, SERIAL_8N1, RX, TX); // Custom serial port
+  Serial1.begin(1000000, SERIAL_8N1, S_RXD, S_TXD); // Custom serial port
   st.pSerial = &Serial1;
   while(!Serial1) {}
 }

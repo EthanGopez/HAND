@@ -4,8 +4,8 @@ SMS_STS st;
 
 //#define RX_PIN 16
 //#define TX_PIN 17
-#define S_RXD 1
-#define S_TXD 2
+#define S_RXD 44
+#define S_TXD 43
 
 
 const int NUM_SERVOS = 3;

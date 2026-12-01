@@ -27,10 +27,10 @@ const GripPose POSES[] = {
 
   //  servo1  servo2  servo3   speed  acc
   { { 4095,   4095,   4095 },  3400,  50 },  // pose 0 (placeholder)
-  { { 4095,   4095,   4095 },  3400,  50 },  // pose 1 (placeholder)
-  { { 4095,   4095,   4095 },  3400,  50 },  // pose 2 (placeholder)
-  { { 4095,   4095,   4095 },  3400,  50 },  // pose 3 (placeholder)
-  { { 4095,   4095,   4095 },  3400,  50 },  // pose 4 (placeholder)
+  { { 3095,   3095,   4095 },  3400,  50 },  // pose 1 (placeholder)
+  { { 2095,   2095,   4095 },  3400,  50 },  // pose 2 (placeholder)
+  { { 1095,   0,   4095 },  3400,  50 },  // pose 3 (placeholder)
+  { { 95,   95,   95 },  3400,  50 },  // pose 4 (placeholder)
   
   // ... more poses to come
 };
@@ -67,13 +67,21 @@ void setup() {
 
 void loop() {
 
-  int requested = posNum;
-
   // Only updates clawre when grip position changes
 
-  if (requested != lastSentPos) {
-    updateGrip(requested);
-    lastSentPos = requested;  
-  }
+  if (Serial.available() > 0) {
+    String data = Serial.readStringUntil('\n');
+    data.trim();
 
+    int requested = data.toInt();
+
+    Serial.print("Received from user/device: ");
+    Serial.println(data);
+
+    if (requested != lastSentPos) {
+      updateGrip(requested);
+      lastSentPos = requested;  
+    }
+
+  }
 }
