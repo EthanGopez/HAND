@@ -27,14 +27,13 @@ const GripPose POSES[] = {
 
   //  servo1  servo2  servo3   speed  acc
   { { 4095,   4095,   4095 },  3400,  50 },  // pose 0 (placeholder)
-  { { 3095,   3095,   4095 },  3400,  50 },  // pose 1 (placeholder)
-  { { 2095,   2095,   4095 },  3400,  50 },  // pose 2 (placeholder)
+  { { 3095,   3095,   3095 },  3400,  50 },  // pose 1 (placeholder)
+  { { 2095,   2095,   2095 },  3400,  50 },  // pose 2 (placeholder)
   { { 1095,   0,   4095 },  3400,  50 },  // pose 3 (placeholder)
-  { { 95,   95,   95 },  3400,  50 },  // pose 4 (placeholder)
+  { { 0,   0,   0 },  3400,  50 },  // pose 4 (placeholder)
   
   // ... more poses to come
 };
-
 const int NUM_POSES = sizeof(POSES) / sizeof(POSES[0]);
 
 // Claw State
