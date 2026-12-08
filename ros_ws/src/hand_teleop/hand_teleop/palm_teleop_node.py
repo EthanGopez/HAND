@@ -18,7 +18,7 @@ from rclpy.node import Node
 
 from hand_interfaces.msg import PalmCenter
 
-from hand_teleop.palm_input import PalmInput
+from hand_teleop.palm_input import PalmInput, VelocitySmoother
 from hand_teleop.servo_guard import ServoGuard
 
 # 20 Hz keeps commands comfortably inside Servo's 0.2 s command timeout.
@@ -51,10 +51,13 @@ class PalmTeleop(Node):
                                   scale_x=scale_x, max_jump=max_jump,
                                   max_depth_jump=max_depth_jump,
                                   max_gap=max_gap, deadband=deadband)
+        # Time constant (s) of the low-pass on the commanded velocity; 0 = off.
+        self.smoother = VelocitySmoother(
+            self.declare_parameter('smoothing_tau', 0.15).value)
         description = self.declare_parameter('robot_description', '').value
         feedback_topic = self.declare_parameter('feedback_topic', '/joint_states').value
         self.guard = ServoGuard(self, description, feedback_topic,
-                                on_stop=self.controls.stop)
+                                on_stop=self.halt)
 
         self.last_sample_wall = None
         self.last_tick = time.monotonic()
@@ -90,17 +93,24 @@ class PalmTeleop(Node):
         # Angular velocity stays zero: the palm centre only translates the tool.
         self.pub.publish(msg)
 
+    def halt(self):
+        """Disarm input and drop the smoothed command to zero at once."""
+        self.controls.stop()
+        self.smoother.reset()
+
     def tick(self):
         now = time.monotonic()
-        if now - self.last_tick > 5 * TICK_PERIOD:
+        dt = now - self.last_tick
+        if dt > 5 * TICK_PERIOD:
             # This process stalled. Disarm before publishing again, so a held
             # displacement cannot resume after Servo's own timeout stopped it.
-            self.controls.stop()
+            self.halt()
         self.last_tick = now
         if not self.fresh(now):
-            # No hand, or the vision node died. Either way: stop.
-            self.controls.stop()
-        decision = self.guard.decide(self.controls.velocity(), now)
+            # No hand, or the vision node died. Either way: stop, no ramp-down.
+            self.halt()
+        smoothed = self.smoother.step(self.controls.velocity(), dt)
+        decision = self.guard.decide(smoothed, now)
         self.publish(decision.velocity)
         state = 'BLOCKED' if decision.blocked else (
             'ACTIVE' if self.controls.active else 'WAITING')

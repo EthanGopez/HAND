@@ -175,3 +175,15 @@ def test_image_plane_jump_still_rejects_the_whole_sample():
 def test_invalid_settings_are_refused(kwargs):
     with pytest.raises(ValueError):
         PalmInput(**kwargs)
+
+
+def test_smoother_fills_gaps_and_resets():
+    from hand_teleop.palm_input import VelocitySmoother
+    smoother = VelocitySmoother(tau=0.15)
+    first = smoother.step((0.04, 0.0, 0.0), 0.05)
+    assert 0 < first[0] < 0.04
+    # A zero tick (no new camera sample) decays instead of dropping to zero.
+    assert smoother.step((0.0, 0.0, 0.0), 0.05)[0] > 0
+    smoother.reset()
+    assert smoother.value == (0.0, 0.0, 0.0)
+    assert VelocitySmoother(tau=0).step((0.1, 0, 0), 0.05) == (0.1, 0, 0)

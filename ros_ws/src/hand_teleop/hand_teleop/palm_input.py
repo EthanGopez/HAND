@@ -26,6 +26,36 @@ Nothing here imports rclpy.
 import math
 
 
+class VelocitySmoother:
+    """First-order low-pass on a velocity vector, sampled at the tick rate.
+
+    Camera samples and publication ticks are not synchronised, so raw
+    per-tick velocity alternates between spikes and zeros. Easing the command
+    toward each new target fills those gaps. `tau` is the time constant in
+    seconds; 0 disables smoothing. The output never exceeds the target's
+    magnitude envelope, so the speed cap upstream still holds.
+    """
+
+    def __init__(self, tau=0.15):
+        if not math.isfinite(tau) or tau < 0:
+            raise ValueError('tau must be finite and non-negative')
+        self.tau = tau
+        self.value = (0.0, 0.0, 0.0)
+
+    def reset(self):
+        """Drop to zero immediately, for stale input or a guard stop."""
+        self.value = (0.0, 0.0, 0.0)
+
+    def step(self, target, dt):
+        if self.tau <= 0 or dt <= 0:
+            self.value = tuple(target)
+        else:
+            gain = 1.0 - math.exp(-dt / self.tau)
+            self.value = tuple(v + gain * (t - v)
+                               for v, t in zip(self.value, target))
+        return self.value
+
+
 class PalmInput:
     """Turn successive palm positions into a capped Cartesian velocity."""
 

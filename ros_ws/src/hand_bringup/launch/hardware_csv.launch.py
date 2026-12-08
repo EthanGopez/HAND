@@ -64,7 +64,7 @@ def launch_setup(context):
     )
     config = MoveItConfigsBuilder(
         context=context, dof=6, robot_type='lite', robot_ip=robot_ip,
-        controllers_name='controllers', limited=True,
+        controllers_name='controllers', limited=False,
         ros2_control_plugin='uf_robot_hardware/UFRobotSystemHardware',
         ros2_control_params=controller_file,
     ).to_moveit_configs()
@@ -156,7 +156,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('robot_ip',
                               description='Physical Lite6 controller IPv4 address'),
-        DeclareLaunchArgument('max_speed', default_value='0.03',
+        DeclareLaunchArgument('max_speed', default_value='0.25',
                               description='Maximum total tool speed in m/s. Lower than '
                                           'the mouse default: this input has no deadman'),
         DeclareLaunchArgument('csv_path', default_value='/workspace/palm_center.csv',
@@ -165,7 +165,7 @@ def generate_launch_description():
                               description='Tool metres per cm of hand motion across frame; 0.01 is 1:1'),
         DeclareLaunchArgument('scale_z', default_value='0.01',
                               description='Tool metres per cm of hand motion up the frame; 0.01 is 1:1'),
-        DeclareLaunchArgument('scale_x', default_value='0.0',
+        DeclareLaunchArgument('scale_x', default_value='0.01',
                               description='Tool metres per cm of hand distance from the camera; '
                                           '0 disables depth, 0.01 tracks 1:1'),
         DeclareLaunchArgument('show_rviz', default_value='true', choices=['true', 'false']),

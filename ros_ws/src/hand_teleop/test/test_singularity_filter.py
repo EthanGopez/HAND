@@ -23,6 +23,18 @@ def simulated_filter():
     robot = ET.fromstring(DESCRIPTION)
     limit = robot.find("joint[@name='joint1']/limit")
     limit.set('lower', str(-2*math.pi)); limit.set('upper', str(2*math.pi))
+    # The predictive tests below were written against the original strict
+    # filter (full 6D condition, warning 17, halt 25); keep them on it so that
+    # logic stays covered. The relaxed defaults have their own tests further down.
+    return SingularityFilter(SerialModel(ET.tostring(robot, encoding='unicode')),
+                             warning=17.0, halt=25.0, translation_only=False)
+
+
+@pytest.fixture
+def default_filter():
+    robot = ET.fromstring(DESCRIPTION)
+    limit = robot.find("joint[@name='joint1']/limit")
+    limit.set('lower', str(-2*math.pi)); limit.set('upper', str(2*math.pi))
     return SingularityFilter(SerialModel(ET.tostring(robot, encoding='unicode')))
 
 
@@ -155,3 +167,91 @@ def test_stale_pose_disarms_mouse_before_publishing(simulated_filter):
     decision = node.filter_velocity((0,-0.01,0),1.0)
     assert decision.blocked and decision.velocity == (0.,0.,0.)
     assert not node.controls.active
+
+
+# Defaults: translation-only condition, warning 25, halt 30, escape moves allowed.
+NEAR_SINGULAR = [37.6, 131.8, 159.0, -112.8, -7.2, -9.9]    # translation condition 35.7
+WRIST_SINGULAR = [20, -30, 60, 10, 0, 15]                   # joint5 = 0
+
+
+def test_defaults_are_relaxed_and_never_exceed_servos_hard_stop(default_filter):
+    assert (default_filter.warning, default_filter.halt) == (25.0, 30.0)
+    assert default_filter.translation_only
+    with pytest.raises(ValueError):
+        SingularityFilter(default_filter.model, warning=25.0, halt=31.0)
+
+
+def test_wrist_singularity_does_not_block_translation(default_filter):
+    q = positions(WRIST_SINGULAR)
+    angles = np.array([q[n] for n in default_filter.model.names])
+    assert np.linalg.cond(default_filter.model.jacobian(angles)) > 1e6
+    decision = default_filter.filter((0.01, 0, 0), q)
+    assert not decision.blocked and decision.condition < 5
+
+
+def test_full_6d_mode_still_sees_the_wrist_singularity(default_filter):
+    strict = SingularityFilter(default_filter.model, translation_only=False)
+    q = positions(WRIST_SINGULAR)
+    assert strict.filter((0.01, 0, 0), q).condition > 1e6
+    assert default_filter.filter((0.01, 0, 0), q).condition < 5
+
+
+@pytest.mark.parametrize('axis,sign,blocked', [
+    (0,1,False), (0,-1,True), (1,1,False), (1,-1,True), (2,1,False), (2,-1,True),
+])
+def test_over_halt_only_moves_that_improve_the_condition_are_allowed(
+        default_filter, axis, sign, blocked):
+    velocity = [0.,0.,0.]; velocity[axis] = sign*0.01
+    decision = default_filter.filter(velocity, positions(NEAR_SINGULAR))
+    assert decision.condition > default_filter.halt
+    assert decision.blocked is blocked
+    assert decision.velocity == ((0.,0.,0.) if blocked else tuple(velocity))
+
+
+def test_over_halt_stationary_command_stays_blocked(default_filter):
+    assert default_filter.filter((0,0,0), positions(NEAR_SINGULAR)).blocked
+
+
+def test_exactly_singular_pose_has_no_escape(default_filter):
+    # A rank-deficient Jacobian has infinite condition, so prediction is not trusted.
+    deficient = np.eye(6); deficient[2, 2] = 0.
+    assert default_filter.condition(deficient) == math.inf
+    default_filter.model.jacobian = lambda angles: deficient
+    decision = default_filter.filter((0.01, 0, 0), positions())
+    assert decision.blocked and decision.velocity == (0., 0., 0.)
+    assert 'singularity' in decision.reason
+
+
+# Joint-limit escape: joint1's physical limit is 178.2 deg; POSE has it at 204.4 deg.
+INSIDE_MARGIN = [176.0] + POSE[1:]
+
+
+@pytest.mark.parametrize('velocity,blocked', [
+    ((-0.01, 0, 0), False), ((0, 0.01, 0), False),
+    ((0.01, 0, 0), True), ((0, -0.01, 0), True), ((0, 0, 0.01), True), ((0, 0, -0.01), True),
+])
+def test_joint_outside_limits_may_only_move_back_inside(velocity, blocked):
+    guard = SingularityFilter(SerialModel(DESCRIPTION))
+    decision = guard.filter(velocity, positions())
+    assert decision.blocked is blocked
+    if blocked:
+        assert 'joint1' in decision.reason and 'configured joint limits' in decision.reason
+        assert decision.velocity == (0., 0., 0.)
+    else:
+        assert decision.velocity == tuple(float(v) for v in velocity)
+
+
+def test_joint_outside_limits_with_no_motion_stays_blocked():
+    decision = SingularityFilter(SerialModel(DESCRIPTION)).filter((0, 0, 0), positions())
+    assert decision.blocked and 'configured joint limits' in decision.reason
+
+
+@pytest.mark.parametrize('velocity,blocked', [
+    ((0.01, 0, 0), False), ((0, 0.01, 0), False),
+    ((-0.01, 0, 0), True), ((0, -0.01, 0), True), ((0, 0, 0.01), True),
+])
+def test_joint_inside_margin_may_only_move_away_from_the_limit(velocity, blocked):
+    decision = SingularityFilter(SerialModel(DESCRIPTION)).filter(velocity, positions(INSIDE_MARGIN))
+    assert decision.blocked is blocked
+    if blocked:
+        assert 'joint1' in decision.reason and 'configured joint limit' in decision.reason

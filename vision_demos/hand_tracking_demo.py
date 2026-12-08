@@ -75,6 +75,12 @@ def parse_args() -> argparse.Namespace:
         help="Camera index, video path, or phone-camera stream URL (default: 0).",
     )
     parser.add_argument(
+        "--stream-url",
+        help="Force the webcam to come from this stream URL (default: "
+        f"{STREAM_URL} automatically when running inside a container, "
+        "otherwise the local camera is opened directly).",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=DEFAULT_OUTPUT,
@@ -161,17 +167,31 @@ def ensure_model(model_path: Path, allow_download: bool) -> None:
         if partial_path.exists():
             partial_path.unlink()
 
-'''
-def open_capture(source: int | str, cv2: Any) -> Any:
-    """Open a video source, selecting AVFoundation for a macOS webcam."""
-    if sys.platform == "darwin" and isinstance(source, int):
-        # return cv2.VideoCapture(source, cv2.CAP_AVFOUNDATION)
-        return cv2.VideoCapture('http://host.docker.internal:5000/video')
+STREAM_URL = "http://host.docker.internal:5000/video"
+
+
+def running_in_container() -> bool:
+    """True inside Docker/devcontainer, where the host webcam isn't reachable directly."""
+    return Path("/.dockerenv").exists()
+
+
+def open_capture(source: int | str, cv2: Any, stream_url: str | None = None) -> Any:
+    """Open a video source.
+
+    - Explicit URL/video path: used as is.
+    - Camera index inside a container (e.g. Windows + WSL/Docker): the host's
+      cam_stream server, since the webcam can't be passed through.
+    - Camera index on a native machine (e.g. macOS): the webcam directly,
+      using AVFoundation on macOS.
+    """
+    if not isinstance(source, int):
+        return cv2.VideoCapture(source)
+    if stream_url or running_in_container():
+        return cv2.VideoCapture(stream_url or STREAM_URL)
+    if sys.platform == "darwin":
+        return cv2.VideoCapture(source, cv2.CAP_AVFOUNDATION)
     return cv2.VideoCapture(source)
-'''
-# this is the new video capture source that i fixed sorta?
-def open_capture(source, cv2):
-    return cv2.VideoCapture('http://host.docker.internal:5000/video')
+
 
 def warm_up_camera(capture: Any) -> bool:
     """Discard initial webcam frames while exposure and focus settle."""
@@ -649,7 +669,7 @@ def run(args: argparse.Namespace) -> int:
     ensure_model(args.model, allow_download=not args.no_download)
     source = resolve_source(args.source)
     is_local_camera = isinstance(source, int)
-    capture = open_capture(source, cv2)
+    capture = open_capture(source, cv2, args.stream_url)
     if not capture.isOpened():
         print(f"Could not open video source: {args.source}", file=sys.stderr)
         return 2

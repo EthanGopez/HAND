@@ -134,16 +134,24 @@ class SingularityFilter:
     or a guarantee about a physical robot's response.
     """
 
-    def __init__(self, model, warning=17.0, halt=25.0, horizon=0.3, step=0.05):
+    def __init__(self, model, warning=25.0, halt=30.0, horizon=0.3, step=0.05,
+                 translation_only=True):
+        # halt may not exceed Servo's own hard stop (30), which stays the backstop.
         if (not all(map(math.isfinite, (warning, halt, horizon, step)))
-                or not 1 < warning < halt <= 25 or not 0 < step <= horizon <= 0.5):
+                or not 1 < warning < halt <= 30 or not 0 < step <= horizon <= 0.5):
             raise ValueError('Invalid singularity filter configuration')
         self.model, self.warning, self.halt = model, warning, halt
+        # Only translation is ever commanded, so by default only the position
+        # rows of the Jacobian are conditioned. Wrist alignment, which costs
+        # orientation authority we never use, no longer blocks motion.
+        self.translation_only = translation_only
+        self.margin = 0.1   # radians kept clear of each joint limit
         self.steps = math.ceil(horizon/step)
         self.dt = horizon/self.steps
 
-    @staticmethod
-    def condition(jacobian):
+    def condition(self, jacobian):
+        if self.translation_only:
+            jacobian = jacobian[:3]
         singular = np.linalg.svd(jacobian, compute_uv=False)
         if not np.isfinite(singular).all() or singular[-1] <= 1e-8:
             return math.inf
@@ -163,13 +171,21 @@ class SingularityFilter:
             if not np.isfinite(angles).all():
                 return blocked('Invalid joint feedback')
             outside = np.where((angles < self.model.lower) | (angles > self.model.upper))[0]
-            if len(outside):
-                return blocked(self.model.names[outside[0]] + ' is outside configured joint limits')
             jacobian = self.model.jacobian(angles)
             condition = self.condition(jacobian)
-            if condition >= self.halt:
+            # Over the halt threshold only moves that steadily improve the
+            # condition are allowed, so the arm can back out under teleop. An
+            # exactly singular pose (infinite condition) stays blocked because
+            # the prediction is not reliable there.
+            escaping = condition >= self.halt
+            if escaping and not math.isfinite(condition):
                 return blocked('Arm is too close to a singularity; reposition before mouse control')
             if np.linalg.norm(requested) == 0:
+                if len(outside):
+                    return blocked(self.model.names[outside[0]]
+                                   + ' is outside configured joint limits; move it back inside')
+                if escaping:
+                    return blocked('Arm is too close to a singularity; move away from it')
                 return MotionDecision((0.,0.,0.), False, 'Ready', condition)
             twist = np.r_[requested, [0.,0.,0.]]
             previous = condition
@@ -182,11 +198,32 @@ class SingularityFilter:
                     return blocked('Cannot predict this drag reliably')
                 if np.any(np.abs(joint_speed) > self.model.speeds):
                     return blocked('Drag would exceed a joint speed limit')
-                angles = angles + joint_speed*self.dt
-                if np.any(angles < self.model.lower+0.1) or np.any(angles > self.model.upper-0.1):
+                # A joint already outside its limits, or inside the safety
+                # margin, may only move back toward its range. Every other
+                # joint must stay clear of the margin.
+                low, high = self.model.lower+self.margin, self.model.upper-self.margin
+                stuck = (angles < low) | (angles > high)
+                moved = angles + joint_speed*self.dt
+                if stuck.any():
+                    inward = np.where(angles < low, moved > angles+1e-6, moved < angles-1e-6)
+                    if not inward[stuck].all():
+                        name = self.model.names[np.where(stuck & ~inward)[0][0]]
+                        if len(outside):
+                            return blocked(name + ' is outside configured joint limits; '
+                                           'only moves back inside are allowed')
+                        return blocked(name + ' is at a configured joint limit; '
+                                       'only moves away from it are allowed')
+                free = ~stuck
+                if np.any((moved < low)[free]) or np.any((moved > high)[free]):
                     return blocked('Drag would approach a configured joint limit')
+                angles = moved
                 jacobian = self.model.jacobian(angles)
                 predicted = self.condition(jacobian)
+                if escaping:
+                    if not predicted < previous-1e-5:
+                        return blocked('Arm is near a singularity; only moves away from it are allowed')
+                    previous = predicted
+                    continue
                 if predicted >= self.halt:
                     return blocked('Drag would approach a singularity')
                 if predicted >= self.warning and predicted > previous+1e-5:

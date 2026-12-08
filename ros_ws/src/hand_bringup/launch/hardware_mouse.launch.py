@@ -46,7 +46,7 @@ def launch_setup(context):
     )
     config = MoveItConfigsBuilder(
         context=context, dof=6, robot_type='lite', robot_ip=robot_ip,
-        controllers_name='controllers', limited=True,
+        controllers_name='controllers', limited=False,
         ros2_control_plugin='uf_robot_hardware/UFRobotSystemHardware',
         ros2_control_params=controller_file,
     ).to_moveit_configs()
