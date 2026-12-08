@@ -3,8 +3,10 @@
 
 namespace grip_config {
 // ESP32 DevKit V1. Match the order used to record NewPosition.txt.
-static constexpr int kForearmPin = 34;  // Channel 1: lower forearm.
-static constexpr int kWristPin = 32;    // Channel 2: closer to wrist.
+// GPIO 15 and 2 are ADC2 pins: ADC2 cannot be read while Wi-Fi is running
+// (BLE only is fine). Both are also boot strapping pins (see README).
+static constexpr int kForearmPin = 15;  // Channel 1: lower forearm.
+static constexpr int kWristPin = 2;    // Channel 2: closer to wrist.
 
 // Original collection rate was not saved in the TXT. 500 Hz is inherited
 // from the repository's earlier firmware, not verified from this recording.
