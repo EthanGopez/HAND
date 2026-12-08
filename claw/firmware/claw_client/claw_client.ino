@@ -166,6 +166,17 @@ void loop() {
   int requested = posNum;
   if (requested != lastSentPos) {
     updateGrip(requested);
+    Serial.println("reading load...");
+    delay(1000);
+    int load1 = st.ReadLoad(1);
+    Serial.print("load 1: ");
+    Serial.println(load1);
+    int load2 = st.ReadLoad(2);
+    Serial.print("load 2: ");
+    Serial.println(load2);
+    int load3 = st.ReadLoad(3);
+    Serial.print("load 3: ");
+    Serial.println(load3);
     lastSentPos = requested;
   }
 
